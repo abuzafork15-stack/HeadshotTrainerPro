@@ -1,0 +1,68 @@
+name: Build Headshot Trainer Pro APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Unpack project ZIP
+        run: |
+          if [ ! -f settings.gradle.kts ]; then
+            for z in ./*.zip; do
+              if [ -f "$z" ]; then
+                mkdir -p _unzipped
+                unzip -q -o "$z" -d _unzipped
+              fi
+            done
+          fi
+      - name: Locate Gradle project
+        id: root
+        run: |
+          if [ -f settings.gradle.kts ]; then
+            dir=.
+          else
+            f=$(find . -maxdepth 4 -name settings.gradle.kts | sort | head -n 1)
+            if [ -z "$f" ]; then
+              echo "::error::settings.gradle.kts not found"
+              exit 1
+            fi
+            dir=$(dirname "$f")
+          fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;34.0.0 build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify APK
+        working-directory: ${{ steps.root.outputs.dir }}
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HeadshotTrainerPro-debug-apk
+          path: ${{ steps.root.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
